@@ -1,0 +1,61 @@
+---
+- name: 1. Подготовка ядра Linux, iptables и UFW на всех 4 узлах кластера
+  hosts: k3s_cluster
+  become: true
+  tasks:
+    - name: Устанавливаем iptables (обязательная зависимость K3s на чистом Debian)
+      ansible.builtin.apt:
+        name: iptables
+        state: present
+
+    - name: Включаем IPv4 forwarding для сети подов Kubernetes
+      ansible.posix.sysctl:
+        name: net.ipv4.ip_forward
+        value: '1'
+        sysctl_set: true
+        state: present
+        reload: true
+
+    - name: Открываем порты K3s и внутренней сети кластера в UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+      loop:
+        - { port: '6443', proto: 'tcp' }
+        - { port: '8472', proto: 'udp' }
+        - { port: '10250', proto: 'tcp' }
+
+    - name: Разрешаем весь внутренний трафик между узлами подсети 192.168.122.0/24
+      community.general.ufw:
+        rule: allow
+        src: 192.168.122.0/24
+
+- name: 2. Установка K3s Control Plane на Master (192.168.122.10)
+  hosts: master
+  become: true
+  tasks:
+    - name: Устанавливаем K3s Server (без встроенного Traefik для экономии RAM)
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server --node-ip=192.168.122.10 --advertise-address=192.168.122.10 --disable=traefik --write-kubeconfig-mode=644" sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Читаем токен присоединения кластера (node-token)
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_raw
+
+    - name: Сохраняем токен в переменную для воркеров
+      ansible.builtin.set_fact:
+        k3s_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+
+- name: 3. Подключение 3 Worker-нод к кластеру
+  hosts: workers
+  become: true
+  tasks:
+    - name: Устанавливаем K3s Agent и подключаем к Master
+      ansible.builtin.shell: |
+        curl -sfL https://get.k3s.io | K3S_URL="https://192.168.122.10:6443" K3S_TOKEN="{{ hostvars['k3s-master']['k3s_token'] }}" INSTALL_K3S_EXEC="agent --node-ip={{ ansible_host }}" sh -
+      args:
+        creates: /usr/local/bin/k3s-agent

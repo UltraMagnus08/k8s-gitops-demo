@@ -1,0 +1,17 @@
+---
+- name: Подготовка клонированных нод к запуску K3s
+  hosts: k3s_cluster
+  become: yes
+  tasks:
+    - name: Присвоение уникального имени хоста
+      hostname:
+        name: "{{ inventory_hostname }}"
+
+    - name: Генерация нового уникального machine-id
+      shell: |
+        rm -f /etc/machine-id /var/lib/dbus/machine-id
+        systemd-machine-id-setup
+
+    - name: Перезагрузка серверов для применения настроек
+      reboot:
+        reboot_timeout: 120

@@ -1,0 +1,24 @@
+---
+- name: Фиксация статических IP-адресов на всех нодах кластера
+  hosts: k3s_cluster
+  become: yes
+  tasks:
+    - name: Запись статического конфига Netplan
+      copy:
+        dest: /etc/netplan/00-net.yaml
+        mode: '0600'
+        content: |
+          network:
+            version: 2
+            ethernets:
+              eth0:
+                addresses:
+                  - "{{ ansible_host }}/24"
+                routes:
+                  - to: default
+                    via: 192.168.1.1
+                nameservers:
+                  addresses:
+
+    - name: Применение сетевых настроек
+      shell: netplan apply

@@ -1,0 +1,32 @@
+---
+- name: Установка K3s на Master-ноду
+  hosts: master
+  become: yes
+  tasks:
+    - name: Установка K3s Server
+      shell: curl -sfL https://get.k3s.io | sh -s - --write-kubeconfig-mode 644
+
+    - name: Ожидание генерации токена кластера
+      wait_for:
+        path: /var/lib/rancher/k3s/server/node-token
+
+    - name: Чтение токена кластера
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token
+
+    - name: Сохранение токена и IP мастера для воркеров
+      set_fact:
+        cluster_token: "{{ k3s_token.content | b64decode | trim }}"
+        master_ip: "{{ ansible_host }}"
+
+- name: Подключение Worker-нод к кластеру K3s
+  hosts: workers
+  become: yes
+  tasks:
+    - name: Установка K3s Agent и подключение к мастеру
+      shell: >
+        curl -sfL https://get.k3s.io |
+        K3S_URL=https://{{ hostvars['k3s-master']['master_ip'] }}:6443
+        K3S_TOKEN={{ hostvars['k3s-master']['cluster_token'] }}
+        sh -

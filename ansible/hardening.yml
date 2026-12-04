@@ -1,0 +1,69 @@
+---
+- name: Подготовка Golden Image Debian 13 Minimal (User + Hardening)
+  hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+
+    - name: Создаём сервисного пользователя ansible для автоматизации
+      user:
+        name: ansible
+        shell: /bin/bash
+        groups: sudo
+        append: true
+        create_home: true
+
+    - name: Разрешаем пользователю ansible беспарольный sudo
+      copy:
+        dest: /etc/sudoers.d/ansible
+        content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
+        mode: '0440'
+        validate: 'visudo -cf %s'
+
+    - name: Прописываем публичный SSH-ключ для сервисного пользователя ansible
+      authorized_key:
+        user: ansible
+        state: present
+        key: "{{ lookup('file', '/home/o4irt/.ssh/id_ed25519.pub') }}"
+
+    - name: Установка пакетов безопасности и базовых утилит
+      apt:
+        name:
+          - ufw
+          - fail2ban
+          - curl
+          - ca-certificates
+          - gnupg
+        state: present
+        update_cache: true
+
+    - name: Разрешаем входящий SSH (порт 22) в фаерволе UFW
+      ufw:
+        rule: allow
+        port: '22'
+        proto: tcp
+
+    - name: Включаем фаервол UFW с блокировкой лишних входящих
+      ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+
+    - name: Закрываем вход по паролю и под root в SSH
+      copy:
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        content: |
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin no
+          PubkeyAuthentication yes
+        mode: '0644'
+
+    - name: Перезапускаем службы ssh и fail2ban и ставим их в автозагрузку
+      systemd:
+        name: "{{ item }}"
+        state: restarted
+        enabled: true
+      loop:
+        - ssh
+        - fail2ban

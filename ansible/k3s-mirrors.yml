@@ -1,0 +1,43 @@
+---
+- name: Настройка зеркал Docker-реестров на всех нодах K3s
+  hosts: k3s_cluster
+  become: true
+  tasks:
+    - name: Создаём папку /etc/rancher/k3s
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: '0755'
+
+    - name: Записываем registries.yaml с зеркалами docker.io и registry.k8s.io
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/registries.yaml
+        mode: '0644'
+        content: |
+          mirrors:
+            "docker.io":
+              endpoint:
+                - "https://timeweb.cloud"
+                - "https://gcr.io"
+            "registry.k8s.io":
+              endpoint:
+                - "https://gcr.io"
+                - "https://k8s.io"
+
+- name: Перезапуск K3s на Master
+  hosts: master
+  become: true
+  tasks:
+    - name: Перезапускаем k3s
+      ansible.builtin.systemd:
+        name: k3s
+        state: restarted
+
+- name: Перезапуск K3s Agent на Workers
+  hosts: workers
+  become: true
+  tasks:
+    - name: Перезапускаем k3s-agent
+      ansible.builtin.systemd:
+        name: k3s-agent
+        state: restarted
