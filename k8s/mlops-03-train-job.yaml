@@ -1,0 +1,70 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train-risk-model
+  namespace: mlops
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: trainer
+          image: ghcr.io/mlflow/mlflow:v2.19.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              pip install --no-cache-dir -q scikit-learn boto3
+              python3 - << 'PY'
+              import os, boto3, mlflow, mlflow.sklearn
+              from sklearn.ensemble import RandomForestClassifier
+              from sklearn.metrics import accuracy_score
+
+              s3 = boto3.client(
+                  's3',
+                  endpoint_url='http://minio:9000',
+                  aws_access_key_id='any',
+                  aws_secret_access_key='any'
+              )
+              try:
+                  s3.create_bucket(Bucket='mlflow-artifacts')
+              except Exception:
+                  pass
+
+              mlflow.set_tracking_uri('http://mlflow-server:5000')
+              mlflow.set_experiment('Server_Failure_Prediction')
+
+              X = [[20, 30, 38], [25, 35, 40], [45, 50, 44], [85, 92, 68], [90, 95, 72], [95, 98, 75]]
+              y = [0, 0, 0, 1, 1, 1]
+
+              with mlflow.start_run(run_name='rf-baseline-v1'):
+                  clf = RandomForestClassifier(n_estimators=20, random_state=42)
+                  clf.fit(X, y)
+                  acc = accuracy_score(y, clf.predict(X))
+                  mlflow.log_param('n_estimators', 20)
+                  mlflow.log_metric('accuracy', acc)
+                  mlflow.sklearn.log_model(
+                      sk_model=clf,
+                      artifact_path='model',
+                      registered_model_name='ServerRiskPredictor'
+                  )
+              print('MODEL REGISTERED SUCCESSFULLY!')
+              PY
+          env:
+            - name: MLFLOW_S3_ENDPOINT_URL
+              value: "http://minio:9000"
+            - name: AWS_ACCESS_KEY_ID
+              value: "any"
+            - name: AWS_SECRET_ACCESS_KEY
+              value: "any"
+            - name: AWS_DEFAULT_REGION
+              value: "us-east-1"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

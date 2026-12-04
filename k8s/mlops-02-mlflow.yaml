@@ -1,0 +1,72 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-server
+  namespace: mlops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow-server
+  template:
+    metadata:
+      labels:
+        app: mlflow-server
+    spec:
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v2.19.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              pip install --no-cache-dir psycopg2-binary boto3 &&               mlflow server                 --host 0.0.0.0                 --port 5000                 --backend-store-uri postgresql://shop_user:StrongShopPassword2026@postgres.shop-prod.svc.cluster.local:5432/orders_db                 --default-artifact-root s3://mlflow-artifacts/
+          env:
+            - name: MLFLOW_S3_ENDPOINT_URL
+              value: "http://cluster.local"
+            - name: AWS_ACCESS_KEY_ID
+              value: "any"
+            - name: AWS_SECRET_ACCESS_KEY
+              value: "any"
+            - name: AWS_DEFAULT_REGION
+              value: "us-east-1"
+          ports:
+            - containerPort: 5000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-server
+  namespace: mlops
+spec:
+  selector:
+    app: mlflow-server
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mlflow-ingress
+  namespace: mlops
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: mlflow.k3s.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mlflow-server
+                port:
+                  number: 5000
