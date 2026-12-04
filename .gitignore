@@ -1,0 +1,6 @@
+*.pem
+*.key
+id_ed25519*
+.kube/
+*.retry
+__pycache__/
