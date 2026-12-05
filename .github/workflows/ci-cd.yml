@@ -1,0 +1,34 @@
+name: CI/CD Pipeline (GitHub Actions -> GitOps)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install PyYAML & Validate Kubernetes Manifests
+        run: |
+          pip install -q pyyaml
+          python3 -c "import yaml, glob; [list(yaml.safe_load_all(open(f))) for f in glob.glob('k8s/shop-prod/*.yaml')]"
+          echo "Все манифесты Kubernetes в k8s/shop-prod валидны!"
+
+  build-and-update-gitops:
+    needs: lint-and-test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Simulate Docker Build & Push
+        run: |
+          IMAGE_TAG="${GITHUB_SHA::7}"
+          echo "Сборка образа shop-backend:${IMAGE_TAG} и отправка в Registry..."
+          echo "Передача тега ${IMAGE_TAG} в ArgoCD для автодеплоя!"
