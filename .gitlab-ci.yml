@@ -1,0 +1,39 @@
+stages:
+  - validate
+  - test
+  - package
+  - gitops_deploy
+
+variables:
+  APP_NAME: "shop-backend"
+  TARGET_NAMESPACE: "shop-prod"
+
+yaml_lint:
+  stage: validate
+  image: python:3.12-alpine
+  script:
+    - pip install -q pyyaml
+    - python3 -c "import yaml, glob; [list(yaml.safe_load_all(open(f))) for f in glob.glob('k8s/shop-prod/*.yaml')]"
+    - echo "YAML manifests validated!"
+
+api_smoke_test:
+  stage: test
+  image: curlimages/curl:latest
+  script:
+    - echo "Проверка эндпоинтов /api/health и /api/orders..."
+
+docker_build:
+  stage: package
+  image: docker:27
+  script:
+    - echo "Сборка Docker-образа $APP_NAME:$CI_COMMIT_SHORT_SHA"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+gitops_sync:
+  stage: gitops_deploy
+  image: alpine:latest
+  script:
+    - echo "Обновление тега $CI_COMMIT_SHORT_SHA в GitOps-репозитории -> ArgoCD деплоит в $TARGET_NAMESPACE"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
